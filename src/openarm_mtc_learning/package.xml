@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>openarm_mtc_learning</name>
+  <version>0.0.0</version>
+  <description>Independent exercises for MoveIt Task Constructor.</description>
+  <maintainer email="t_welad@163.com">ashenlad</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>moveit_task_constructor_core</depend>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>openarm_description</exec_depend>
+  <exec_depend>openarm_bimanual_moveit_config</exec_depend>
+  <exec_depend>moveit_planners_ompl</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
