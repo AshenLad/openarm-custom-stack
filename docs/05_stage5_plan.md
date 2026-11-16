@@ -191,6 +191,14 @@ Launch 必须为学习节点提供它实际需要的模型、SRDF、IK、关节�
 
 **验收：** 程序可编译、可从安装目录启动；有解才允许执行，执行后从 `/joint_states` 验证目标。异常退出时后台 spin 线程能正常清理。
 
+#### 实验 B 只规划运行核验 · 2026-11-16
+
+- 用户在 `ros-jazzy` 容器构建并运行。宿主源码基线为 `main @ 0f599aa`。归档时有三个未暂存文件，无暂存或未跟踪文件，完整差异和源码、安装产物的 SHA256 见归档。快照采集于运行后。 [归档清单](evidence/stage5/move_to_plan_20261116/manifest.txt) · [未暂存差异](evidence/stage5/move_to_plan_20261116/workspace_unstaged.patch)
+- `colcon build --base-paths src/openarm_mtc_learning --packages-select openarm_mtc_learning` 构建了一个包，日志记录 `minimal_mtc_demo` 链接和安装通过。扫描范围限定到源码包，解决了此前验收归档副本与源码包重名的问题。 [构建输出](evidence/stage5/move_to_plan_20261116/build_stdout_stderr.log)
+- 首次启动学习程序时，`CurrentState` 等待场景超时。用户查询到终端 2 使用 domain `86`、`LOCALHOST`，而当时运行的 `move_group` 未设置 `ROS_DOMAIN_ID`，发现范围是 `SUBNET`。终端设置对齐后，重试前查到 `/get_planning_scene`。对应启动日志记录两侧 `mock_components/GenericSystem` 加载并激活。 [Fake 硬件日志](evidence/stage5/move_to_plan_20261116/fake_hardware.log)
+- 用户运行 `ros2 launch openarm_mtc_learning learning_mtc.launch.py`。学员实现的 Task 依次加入 `CurrentState` 和 `MoveTo`，组为 `left_arm`，显式目标为 `openarm_left_joint1 = 0.1 rad`，调用 `plan(1)`。运行日志显示 `left_arm` 使用 `geometric::RRTConnect`，输出 `解数量：1`，进程正常退出。 [终端输出](evidence/stage5/move_to_plan_20261116/plan_terminal.log) · [启动日志](evidence/stage5/move_to_plan_20261116/launch.log)
+- 实验 B 的只规划运行通过。本次日志证明得到一个完整任务解，观察范围到程序退出为止。验收证据：待核验。轨迹首末角度值未在本次日志中输出，独立复述与复写待验收。
+
 ### 5.4 抓取姿态、ComputeIK 与 Connect
 
 **目标：从“物体位姿”得到“机械臂能到达的抓取状态”。**

@@ -5,10 +5,13 @@
 #include <stdexcept>
 #include <memory>
 #include <utility>
+#include <map>
 
 #include <moveit/task_constructor/task.h>
 #include <moveit/task_constructor/stages/current_state.h>
 #include <rclcpp/rclcpp.hpp>
+#include <moveit/task_constructor/solvers/pipeline_planner.h>
+#include <moveit/task_constructor/stages/move_to.h>
 
 
 namespace mtc = moveit::task_constructor;
@@ -24,7 +27,18 @@ void run_learning_task(const rclcpp::Node::SharedPtr& node)
   RCLCPP_INFO(node->get_logger(), "完成A1");
 
   auto current_state = std::make_unique<mtc::stages::CurrentState>("current state");
-  task->add(std::move(current_state));
+  task->add(std::move(current_state));  //添加stage
+
+  auto planer = std::make_shared<mtc::solvers::PipelinePlanner>(node);
+  auto moveto = std::make_unique<mtc::stages::MoveTo>("move left joint 1", planer);
+  moveto->setGroup("left_arm");
+  std::map<std::string, double> goal{
+    // TODO 写一项，格式是 {"关节名", 角度}
+    {"openarm_left_joint1", 0.1}
+  };
+  moveto->setGoal(goal);
+  
+  task->add(std::move(moveto));
 
   auto result = task->plan(1);
   if (result != moveit::core::MoveItErrorCode::SUCCESS)
@@ -35,7 +49,6 @@ void run_learning_task(const rclcpp::Node::SharedPtr& node)
   int num_sol = task->solutions().size();
   RCLCPP_INFO(node->get_logger(), "解数量：%d", num_sol);
 
-  
 }
 
 int main(int argc, char** argv)
