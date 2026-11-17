@@ -1,14 +1,14 @@
 # OpenArm Stage 5：MoveIt Task Constructor 与程序化抓放
 
-**版本：V1.1 · 2026-10-26**
+**版本：V1.2 · 2026-11-17**
 
-**当前进度：Stage 0～4 已完成，进入 Stage 5。**
+**当前进度以 [路线图顶部「当前节点」](ROADMAP.md) 为准。教学方法见 `~/agent-prompts/teaching.md`；本文只维护本阶段任务、实验安排、验收与证据。**
 
 **本阶段目标：独立编写简化版 MTC C++ 程序，在 Fake Hardware 中完成单臂 Pick & Place，并实现左右臂分别抓取目标的基本流程。**
 
-计划依据：[总体路线图](ROADMAP.md)、[Stage 4 计划](04_stage4_plan.md)、[Stage 4 完结总结](04_stage4_summary.md)。本文是后续教学与实验安排，文中的待开发文件和验收项尚未完成。
+计划依据：[总体路线图](ROADMAP.md)、[Stage 4 计划](04_stage4_plan.md)、[Stage 4 完结总结](04_stage4_summary.md)。本文包含阶段安排和带日期的历史记录；拟建内容不代表已经实现，历史结果只证明记录中的版本与范围。
 
-本版修订：增加贯穿抓放流程的状态转移核对表；明确双臂顺序任务中必须在左臂执行后重新读取状态并重建右臂任务；将时间估算明确为弹性预算而非硬性期限。
+本版修订：移除旧开课与通用教学指令，实验闭环限定于代码实验；阶段目标、实验顺序、验收标准和已有证据记录保留。
 
 ---
 
@@ -106,7 +106,7 @@ Stage 4 已解决“给定一个目标，如何规划、执行并检查运动结
 
 ## 四、分阶段学习与实践
 
-每节可拆成多次小实验。实际教学每次只推进一个可验证微步骤，收到终端输出并完成解释后再继续；下面的整体计划不要求一次性实现。
+以下按实验依赖安排任务，可跨多轮讲解和实践；代码实验按本节验收条件核对结果，概念讨论不以终端输出作为继续条件。
 
 ### 5.1 MTC 架构与实际环境
 
@@ -380,7 +380,7 @@ docs/
 
 CMake 必须覆盖 C++17、`find_package`、目标链接、`ament_target_dependencies`、`install(TARGETS ... DESTINATION lib/${PROJECT_NAME})`，以及 Launch/配置目录安装。Launch 使用的 Python 包也应在清单中声明运行依赖。
 
-后续每个代码实验都提供完整链路：
+一次代码实验的实现与验证覆盖以下链路，可分多轮完成：
 
 ```text
 学员编写/修改
@@ -460,17 +460,6 @@ Attach 改变 PlanningScene 中物体与机器人 Link 的关系，使后续规�
 
 卡住时先把任务缩回最近一次成功的最小结构，固定场景、减少候选，再定位配置、几何规划或执行层。保留已有程序作为对照，按根因做单变量修改。
 
-## 八、下一会话教学协议
-
-1. 先阅读本计划与 Stage 4 总结，承认 Stage 4 核心验收已完成。
-2. 从 **5.1：MTC 架构与实际环境** 开始，每次只安排一个微任务。
-3. 先画 ASCII 拓扑，说明当前输入、输出、坐标系与成功标准。
-4. 读取真实文件或终端输出后再给修改方案，未知名称先探针确认。
-5. 学员独立手写 C++；导师给必要接口、局部示例、构建要求和代码审查。
-6. 每步覆盖编写、依赖、编译、加载环境、运行与观测，明确多终端职责。
-7. 只在已确认的 Mock 环境执行；规划、执行与物理抓取的结论分别表述。
-8. 报错先定位断点，用一个最小排查动作推进，反馈验收后再进入下一步。
-
-**第一条微任务：核对已有 MTC Fake 入口及环境检查程序的实际启动配置，画出它们与 `move_group`、控制器和 `/joint_states` 的关系。此步只读，不生成完整抓放程序。**
+## 八、参考资料
 
 参考资料以本地 `third_party/moveit_task_constructor` 和容器实际头文件为 API 依据；[MTC 基本概念](https://moveit.github.io/moveit_task_constructor/basics.html) 与 [MoveIt 官方抓放教程](https://moveit.picknik.ai/main/doc/tutorials/pick_and_place_with_moveit_task_constructor/pick_and_place_with_moveit_task_constructor.html) 用于理解结构，后者为 Rolling 文档，示例须核对后再用于 Jazzy/OpenArm。
