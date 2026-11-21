@@ -172,6 +172,101 @@ ros2 launch openarm_mtc_pick fake_pick_place.launch.py execute_fake:=true
 - **退出异常：** 完整解和只规划结束标记之后，`move_group` 在清理阶段段错误，退出码 `-11`；另有控制器统计发布线程的 context 无效错误。属于退出状态与时序问题，具体根因未知；本次不修改代码、不扩展排查，也不认定整套启动流程干净退出。
 - **证据：** [完整运行日志](evidence/stage5/plan_only_20261101.log)，来自 `/tmp/openarm-stage5-2-plan-20261101-162011.log`，SHA256：`1481876f5cd61513ba3ad8a55facf711b669c53b5397b4bbfd294e8ed88a4f6d`。
 
+#### 5.2 可视化接入与通信排查记录 · 2026-11-01
+
+- **验证日期与代码范围：** 2026-11-01；用户在 `ros-jazzy` 容器执行命令并贴回输出，Agent 核对源码与截图。宿主只读复核为 `main @ 1a8c46c`，本记录写入前工作区干净；没有修改源码、重新编译或核验容器内安装产物与此提交的对应关系。本记录只证明下述消息读取观察。
+- **可视化配置：** 用户截图显示插件分类为 `moveit_task_constructor_visualization`，显示项为 `Motion Planning Tasks`；`Robot Description=robot_description`、`Task Solution Topic=/solution`，`Robot Model: Successfully loaded`。当时 `Task Monitor: No messages received`，尚未展示本次任务树或抓放轨迹。
+- **故障与检查命令：** 观测终端设置 `ROS_DOMAIN_ID=86`、`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`；`ros2 topic list --no-daemon` 只列出 `/parameter_events`、`/rosout`。用户通过 `pgrep` 定位进程，并读取 `/proc/<pid>/environ` 中的 `ROS_DOMAIN_ID`、`ROS_AUTOMATIC_DISCOVERY_RANGE`、`ROS_LOCALHOST_ONLY`、`RMW_IMPLEMENTATION`：假物体发布进程、`ros2_control_node`、`rviz2` 均只显示 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`，未显示 `ROS_DOMAIN_ID`。
+- **本次修复：** 分两次在各自原启动终端停止进程，仅设置 `export ROS_DOMAIN_ID=86` 后重新启动假物体发布程序和原 Fake 基础栈；没有同时修改发现范围。假物体程序使用 `fake_pick_place.yaml`；基础栈入口为 `ros2 launch openarm_bimanual_moveit_config demo.launch.py arm_type:=openarm_v2.0 use_fake_hardware:=true robot_controller:=joint_trajectory_controller launch_rviz:=true`。
+- **验证命令与关键输出（用户贴回）：**
+
+  ```text
+  ros2 topic echo /blue_cube/dimensions --once
+  frame_id: world
+  vector: {x: 0.035, y: 0.033, z: 0.042}
+
+  ros2 topic echo /joint_states --once
+  A message was lost!!! total count change: 1; total count: 1
+  frame_id: base_link
+  name: 左右臂各 7 个机械臂关节及 1 个夹爪主动关节，共 16 个
+  position / velocity / effort: 各 16 个值，均为 0.0
+  ```
+
+  上述为原始输出的字段摘录，关节列表和丢消息提示已压缩表述，不是完整原始日志。
+- **结论与边界：** 发布端和基础栈分别设置通信域并重启后，观测终端分别成功读取物体尺寸与关节状态。本次未运行新的 MTC 抓放规划或执行，不据单条消息宣称持续通信稳定；丢消息提示的具体原因未排查。RViz 配置保存后重新载入的结果尚未取得截图。
+- **验收证据：待核验。** 当前容器安装产物指纹及其与宿主提交的对应关系未核验，本次完整抓放规划、动画观察、执行与服务端场景终态证据仍未取得。本记录不将 5.2 标记为已完成。
+
+#### 5.2 本次只规划与动画观察记录 · 2026-11-01
+
+- **验证日期与版本：** 2026-11-01；宿主源码基线 `main @ 1a8c46c`。归档前工作区有两份文档未暂存修改（本文件与 `ROADMAP.md`），无暂存改动、无未跟踪文件；完整差异见 [工作区补丁](evidence/stage5/rviz_plan_20261101_workspace.patch)，状态与提交全号见 [归档清单](evidence/stage5/rviz_plan_20261101_manifest.json)。该快照在日志归档时取得，不冒充启动瞬间快照。
+- **前置场景观察：** 用户通过 `scene_manager.launch.py` 加载本包 `config/fake_pick_place.yaml`。贴回输出显示 `Applied padded collision object 'table'`，碰撞盒尺寸 `[0.293, 0.209, 0.247] m`、中心约 `[0.324, -0.034, 0.126] m`、参考系 `world`；场景进程正常退出。此处只证明服务端接受场景写入，尚未保存独立的服务端场景查询快照。
+- **验证命令：** 用户在已加载环境、`ROS_DOMAIN_ID=86` 的观测终端运行以下命令，复用另两个终端中的 Fake 基础栈与物体消息发布程序：
+
+  ```bash
+  ros2 launch openarm_mtc_pick dev_pick.launch.py \
+    config_file:=/home/ashenlad/code/openarm-custom-stack/src/openarm_mtc_pick/config/fake_pick_place.yaml \
+    run_mode:=full execute:=false allow_execution:=false \
+    allow_full_execution:=false shutdown_on_exit:=true \
+    2>&1 | tee /tmp/openarm-stage5-rviz-plan.log
+  ```
+
+- **关键输出：** Agent 读取并归档完整日志：[本次只规划日志](evidence/stage5/rviz_plan_only_20261101.log)，SHA256 `afe162481b61310546a9d136d0a223259d3fce4701c20ce3834fe777ce5c18e5`。日志包含 `will_execute=0`、`plan succeeded with 5 solution(s)`、`Final: solutions = 5`、所选解 `cost=28.457377`、`PLAN ONLY: no trajectory was executed.`，以及任务进程正常退出。用户随后明确反馈“确实出现了轨迹动画”；本次未保存动画截图或录屏。
+- **安装产物边界：** 归档时 `install/openarm_mtc_pick/lib/openarm_mtc_pick/mtc_pregrasp` 指向 `build/openarm_mtc_pick/mtc_pregrasp`，SHA256 为 `97a004df36667560f137d6066076f3ea12dfcc9a8d872f9203c985baaea1b43c`，与前一次只规划记录中的归档指纹不同。本次没有重新编译，也未核验该产物与宿主提交的对应关系；当前指纹不证明运行瞬间文件内容，两个运行记录分别保留。
+- **结论：** 本次完整任务只规划取得 5 条解；用户确认 RViz 出现轨迹动画。未下发任务轨迹，不据动画宣称控制器执行成功、物体真实抓取成功或执行后场景正确；任务动作与 Stage 的对应解读继续，5.2 不标记已完成。
+- **本地归档边界：** 当前 `.gitignore` 排除了 `docs/evidence/`，本次日志、清单、补丁与证据索引已写入本地，但尚未纳入 Git；普通提交不会携带这些文件，不能假定证据会随仓库迁移。本次没有修改忽略规则或执行 Git 暂存操作。
+- **验收证据：待核验。** 源码与运行产物对应关系、任务树理解验收、本次任务执行结果及执行后关节反馈与服务端场景终态证据仍未齐备。基础栈继续运行，任务进程正常退出不代表已验证整套基础栈干净退出。
+
+#### 5.2 任务关系讲解记录 · 2026-11-04
+
+- **讲解范围：** 任务树层级与局部/完整任务解；抓取目标、抓取关节角与反向求出的预抓取状态；关闭夹爪与 Attach 的独立职责；Detach、恢复指定碰撞对检查与撤离的关系。依据当前参考源码讲解，没有修改任务核心逻辑。
+- **用户反馈：** 用户能指出，当前 Fake 场景缺少 Attach 时物体不会凭手指接触而随动。对于忘记恢复碰撞检查的风险，用户回答“夹爪与障碍物的碰撞”；Agent 已将范围纠正为“指定夹爪部件与该目标物体的碰撞”，尚未取得针对该范围的独立复述或变式验证，不据讲解本身认定理解验收全部通过。
+- **运行边界：** 11 月 1 日的 5 条完整解与动画记录保留在上节；11 月 4 日本轮尚未重新查询容器运行状态，不能据历史记录认定当前实例仍在运行或仍为 Mock。下一项是 Fake 执行前的运行时硬件核对；尚未下发本轮任务轨迹。
+
+#### 5.2 本轮 Fake 执行前检查记录 · 2026-11-04
+
+- **范围与版本：** 用户在 `ros-jazzy` 容器执行只读查询并贴回输出；Agent 宿主源码参考为 `main @ 1a8c46c`，工作区仅本计划与路线图有未提交文档修改。没有重新编译或核对安装产物与源码提交的对应关系，本节记录运行时接口观察，不作为源码构建测试结论。
+- **启动前观察：** domain 86 查询不到 `/controller_manager/list_hardware_components`，`ros2 node list --no-daemon` 未列节点。随后用户在明确设置 `ROS_DOMAIN_ID=86`、`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 的终端启动 `openarm_bimanual_moveit_config/demo.launch.py`，参数为 `arm_type:=openarm_v2.0 use_fake_hardware:=true robot_controller:=joint_trajectory_controller launch_rviz:=true`。未据空列表断言其他通信域也不存在实例。
+- **硬件核对：** `timeout 15s ros2 control list_hardware_components` 返回 `openarm_right_hardware_interface`、`openarm_left_hardware_interface`，两者 `plugin name: mock_components/GenericSystem`、`state: id=3 label=active`、读写频率 `100 Hz`；两侧机械臂及夹爪的 position 命令接口均为 claimed。
+- **控制器核对：** `timeout 15s ros2 control list_controllers` 返回左右机械臂与左右夹爪的四个 `joint_trajectory_controller/JointTrajectoryController`，以及 `joint_state_broadcaster/JointStateBroadcaster`，五者均为 active。
+- **Action 核对：** `ros2 action list -t` 列出 `/execute_task_solution [moveit_task_constructor_msgs/action/ExecuteTaskSolution]`、四个对应控制器的 `/follow_joint_trajectory [control_msgs/action/FollowJointTrajectory]`，另有 `/move_action`、`/execute_trajectory`。
+- **结论与未验证项：** 本轮实际硬件为 Mock、控制器激活状态及所需 Action 名称和类型已核对。Action 列表不单独证明目标能被接受或成功执行。本轮尚未准备固定物体与桌面输入，尚未运行本轮完整任务规划/执行、反馈与场景终态核验；不沿用 11 月 1 日结果证明当前执行成功。
+
+#### 5.2 本轮 Fake 完整任务执行记录 · 2026-11-04
+
+- **日期与版本绑定：** 2026-11-04，宿主基线 `main @ 1a8c46c`，执行前两份文档有未暂存修改，无暂存或未跟踪文件；完整差异见 [执行前工作区补丁](evidence/stage5/fake_execute_20261104_before.patch)，版本、配置源码指纹及安装入口符号链接见 [执行前清单](evidence/stage5/fake_execute_20261104_before.json)。容器侧安装入口使用 `/run/host/home/...` 链接；Agent 宿主视图未直接读取链接目标，不将路径映射推断冒充安装内容实测。
+- **安装产物：** 用户在实际运行终端执行 `ros2 pkg prefix openarm_mtc_pick`，返回本工作空间 `install/openarm_mtc_pick`；执行前后该包 `mtc_pregrasp` 指纹均为 `97a004df36667560f137d6066076f3ea12dfcc9a8d872f9203c985baaea1b43c`，见 [执行后归档清单](evidence/stage5/fake_execute_20261104_after.json)。未重新编译，源码与二进制的编译对应关系仍未复验。
+- **初始输入：** 用户运行固定物体发布器，并用本包 `fake_pick_place.yaml` 运行场景程序。尺寸话题读到 `world` 下 `[0.035, 0.033, 0.042] m`；[场景日志](evidence/stage5/scene_20261104.log)显示 padded `table` 写入成功且场景程序正常退出。[执行前关节消息](evidence/stage5/fake_execute_20261104_joints_before.yaml)中 16 个关节位置、速度与力矩均为零，原始单次丢消息通知一并保留，不据单条消息判断持续通信稳定。
+- **验证命令：** 在已核实 Mock 硬件、控制器与 Action 的环境中，用户执行 `ros2 launch openarm_mtc_pick dev_pick.launch.py config_file:=/home/ashenlad/code/openarm-custom-stack/src/openarm_mtc_pick/config/fake_pick_place.yaml run_mode:=full execute:=true allow_execution:=true allow_full_execution:=true shutdown_on_exit:=true 2>&1 | tee /tmp/openarm-stage5-fake-execute-20261104.log`，另两个终端保持基础栈与物体发布器运行。
+- **关键输出：** [完整执行日志](evidence/stage5/fake_execute_20261104.log)显示 `will_execute=1`、5 条完整解，所选解 `cost=26.768342`；11 段运动轨迹，合计规划时长 `49.238 s`；随后 `run_mode=full execution completed`、`FULL TEST COMPLETE - robot returned to initial joints`，任务进程正常退出。源码中的成功打印要求 Action 最终状态成功且 MoveIt 返回成功码；源码与本二进制的编译对应关系未复验，日志中也未单独打印该最终码数值。
+- **结论与待补证据：** 本次 Mock 环境完整任务已报告执行成功。当前仍需独立读取执行后关节反馈及服务端 PlanningScene，核对返回关节误差、物体回到世界集合、无残留附着和放置几何；不得仅据完成日志认定这些终态检查均已通过。基础栈仍运行，整套基础栈退出状态未检验。
+- **归档与验收边界：** 本节引用文件已本地保存，`docs/evidence/` 仍被 Git 忽略；没有修改忽略规则或暂存。验收证据：待核验，当前缺独立终态核验、源码/运行产物对应关系及用户对 5.2 完成的明确确认；节点仍为 5.2 进行中。
+
+#### 5.2 独立终态核验记录 · 2026-11-04
+
+- **日期与版本：** 2026-11-04；延续上节同一次执行，绑定 `main @ 1a8c46c` 的宿主源码参考、执行前文档差异快照及执行前后二进制指纹 `97a004df36667560f137d6066076f3ea12dfcc9a8d872f9203c985baaea1b43c`。本节开始核对时宿主仅有本计划与路线图的未提交文档修改；归档结束时新发现发布器参数调用的换行格式修改，解析后的程序结构与 HEAD 一致，未覆盖该修改，完整当前差异与检查结果见 [核验后快照](evidence/stage5/fake_execute_20261104_post_verification_workspace.json)及其引用的补丁。本轮 Agent 未修改源码或重建，源码/二进制编译对应关系未重新验证。
+- **验证命令：** 用户保持执行后的场景，运行 `ros2 topic echo /joint_states --once | tee /tmp/openarm-stage5-joints-after-20261104.yaml`，随后运行 `timeout 15s ros2 service call /get_planning_scene moveit_msgs/srv/GetPlanningScene "{components: {components: 22}}" > /tmp/openarm-stage5-scene-after-20261104.txt`。22 请求机器人状态、附着物体和世界物体几何，不包含允许碰撞矩阵。两次读取是先后采样，不称为原子快照。
+- **证据：** [执行后关节原始消息](evidence/stage5/fake_execute_20261104_joints_after.yaml)、[服务原始响应](evidence/stage5/fake_execute_20261104_scene_after.txt)、[响应结构化转存](evidence/stage5/fake_execute_20261104_scene_after.json)、[核验数值与原始文件 SHA256](evidence/stage5/fake_execute_20261104_verification.json)。Agent 用受限 AST 解析消息构造器文本，只转换字段，不执行响应中的代码；按关节名对齐前后状态，避免关节顺序差异及服务端额外 mimic 关节造成错配。
+- **关节反馈：** 以执行前状态为基准，7 个右臂关节最大绝对返回误差为 `8.253025487065488e-05 rad`（约 `0.0047286°`），小于采样前约定的 `0.001 rad`；左臂 7 个关节变化为零，右夹爪主动关节为 `0.0 rad`。服务端状态与话题中同名的 16 个关节位置完全一致。单次丢消息通知保留在原始消息中，持续通信质量未作验收。
+- **物体集合：** 服务端世界集合包含 `blue_cube`、`table`；`attached_collision_objects=[]`。`blue_cube` 的世界坐标中心为 `[0.300576662094937, -0.03210335131868887, 0.27000000024752885] m`，偏航约 `-0.080796326285 rad`。
+- **放置几何：** 根据服务端箱体尺寸和配置中的 padding，物理桌面高度为 `0.244 m`，碰撞盒顶面为 `0.249 m`。使用物体实际姿态变换其 8 个箱体角点，物体最低点约 `0.249000000227 m`，距物理桌面约 `0.005000000227 m`，符合 `surface_clearance=0.005 m`；角点投影到旋转桌面局部坐标后，距物理桌面边缘的最小余量约 `0.043499999238 m`，大于 `edge_clearance=0.02 m`。几何数值比较容差为 `1e-6 m`，只用于浮点计算核验。
+- **结论层级：** 本次安装产物在 Mock 环境中的集成测试通过，范围为参考完整任务的执行报告、返回关节反馈、解除附着及放置几何终态。不据 5 mm 规划净空宣称重力支撑或物理稳放成功。未请求碰撞矩阵，因此响应中该字段的默认空值不能证明临时碰撞例外已在服务端独立核验恢复；未检验整套基础栈退出，也未执行本轮源码构建测试。
+- **验收边界：** 上述证据已本地归档，仍受 `docs/evidence/` 的 Git 忽略规则影响。本轮运行闭环的终态证据已补齐；理解收尾及用户对 5.2 完成的明确确认尚未取得，节点位置与进行中状态保持不变。
+
+#### 5.2 理解收尾检查记录 · 2026-11-04
+
+- **验收方法：** 运行部分核对完整任务解与动画、执行返回、独立关节反馈和服务端物体终态；理解部分核对任务顺序及场景变化、局部解与完整解的关系、Fake 证据边界。运行结果不能代替理解检查；Agent 在此标准解释清楚之前曾提前要求用户确认完成，已纠正该验收流程。
+- **任务顺序与物体归属：** 用户能说明关闭夹爪后 Attach，到达放置位置后打开夹爪并 Detach，随后机械臂撤离。Agent 补充本参考程序在连接预抓取状态之前就打开夹爪；本项核心理解通过。
+- **局部解与完整解：** 用户提出放置后碰撞规则改变可能使原先可用状态不再合法。Agent 明确 Detach 与恢复碰撞检查是独立阶段，恢复检查后若仍存在重叠，失败的是该场景状态的碰撞合法性，并不意味着关节角不再满足位姿方程。本项核心理解通过；该反例未注入运行验证。
+- **证据职责与验证边界：** 用户最初表示不会区分三份证据；Agent 解释执行日志、关节反馈、场景查询各自的检查对象。用户随后正确指出，物体仍附着应由场景检查发现，并说明本次 Fake 不含接触动力学，物理仿真也不能直接保证真机抓牢，仍有仿真与实物差异。本项核心理解通过；记录只覆盖实际问答，不声称做过无 AI 复现。
+- **结论与节点：** 本轮规定范围内的 Mock 运行核验与三项核心理解检查均通过。用户尚未明确确认“5.2 已完成并进入 5.3”，因此路线图仍为 5.2 进行中，不提前创建学习包或推进小节。
+
+#### 5.2 用户验收确认 · 2026-11-04
+
+- **用户明确确认：** “将 **5.2 记为已完成，并进入 5.3 手写最小 MTC 任务**”。
+- **验收范围：** 参考右臂 Fake 抓放任务的完整规划与动画观察、Mock 执行返回、独立关节与物体终态核验，以及三项核心理解检查。验证日期、代码/安装产物版本、工作区差异、验证命令、关键输出与结论见上方各条记录；不是自主抓放程序、接触动力学或真机抓取验收。
+- **证据索引：** 11 月 1 日只规划与动画观察记录、11 月 4 日执行前后清单及完整日志、关节快照、服务端场景响应与数值核验、理解收尾问答记录均已保存或在上节注明来源。证据目录被 Git 忽略、源码/产物编译对应关系未复验、碰撞矩阵未独立查询等边界继续保留，不据确认删除。
+- **验收结论：** 用户确认 5.2 已完成，授权进入 5.3；路线图当前节点据此切换到 5.3 实验 A，状态为进行中。
+
 ### 5.3 独立编写最小 MTC C++ 程序
 
 **目标：从熟悉的左臂单次运动，建立最小 Task 的编写、构建与执行闭环。**
@@ -190,6 +285,37 @@ ros2 launch openarm_mtc_pick fake_pick_place.launch.py execute_fake:=true
 Launch 必须为学习节点提供它实际需要的模型、SRDF、IK、关节限制与规划流水线参数。Stage 4 客户端能运行，不代表 MTC 客户端已经拿到了本地规划所需的全部参数。
 
 **验收：** 程序可编译、可从安装目录启动；有解才允许执行，执行后从 `/joint_states` 验证目标。异常退出时后台 spin 线程能正常清理。
+
+#### 实验 A：接口与输入输出设计约定 · 2026-11-04
+
+- **本步目标：** 学员设计并手写仅含 `CurrentState` 的最小 Task，先明确模型参数、运行时场景、Stage 结果和任务解的关系，再实现与运行。根据本地 `core/src/stages/current_state.cpp`，该 Stage 通过 `get_planning_scene` 服务取得场景消息并生成起始状态，不能将它等同于只订阅 `/joint_states`。
+- **拟新增位置与归属：** 拟在 `src/openarm_mtc_learning/` 新建独立学习包。Agent 负责重复性构建和启动配置，Task 构建、Stage 组织及结果判断由学员实现；本轮仅进行设计讨论，尚未创建包或新增核心 C++。
+- **实验 A 验收条件：** 加载预期机器人模型；从现有 MoveIt 服务端取得当前场景；任务得到成功结果并检查非空解集合；输出可核对的结果；正常与异常路径均能回收执行资源。仅含 CurrentState 的实验不下发运动轨迹，后续实验 B 再加入左臂 MoveTo。
+- **代码边界：** 所有权、节点与 Executor 生命周期、错误返回及线程回收必须明确；不能因使用教学骨架而省略。当前设计讨论不代表已编译或运行学习包。
+
+#### 实验 A1：学习包脚手架与模型加载入口 · 2026-11-04
+
+- **用户提出的思路与纠正：** 用户提出先建 package，再写 node“订阅 move_group”，最后检查状态。Agent 明确 `move_group` 是节点名，读取其场景要使用 `/get_planning_scene` 服务；`CurrentState` 已封装服务调用，无需在本练习中另写一个场景订阅器。
+- **本步降维：** 用户表示完全没有实现思路，因此将首次实现缩为 `run_learning_task(node)` 内创建 Task、加载机器人模型、打印成功日志；在模型加载核验后再加入 CurrentState 和解检查，不在同一步堆叠这些内容。
+- **已建立的脚手架：** `src/openarm_mtc_learning/package.xml`、`CMakeLists.txt`、`launch/learning_mtc.launch.py`、`src/minimal_mtc_demo.cpp`。这些是 Agent 生成的 L4 脚手架；C++ 核心函数只含 TODO 和会被捕获的占位异常，尚未实现 Task 构建。启动配置提供机器人模型、语义、运动学、关节限制和规划器参数，仅启动学习客户端，复用现有基础栈。
+- **生命周期：** A1 只读取本节点已有的模型参数，没有学员自建的订阅、定时器或后台线程。函数内 Task 应先于节点及 ROS 上下文析构；主入口捕获标准与未知异常并返回非零退出码。后续 CurrentState 的服务调用与其内部节点以所读本地 MTC 实现为依据，不将此简化推广为所有 ROS 程序都无需 Executor。
+- **已做检查：** 静态检查通过：启动文件的 Python 语法解析、包清单 XML 解析、直接依赖与目标安装声明核对。没有执行 C++ 编译、ROS 启动或学习任务运行；不将脚手架存在或静态检查冒充实验 A1 通过。占位异常未替换时，程序设计上应返回失败。
+
+#### 实验 A1：学员初稿审查 · 2026-11-04
+
+- **审查对象：** `main @ 2fd1c82` 工作区中尚未跟踪的 `src/openarm_mtc_learning/src/minimal_mtc_demo.cpp`。HEAD 相比上次参考的 `1a8c46c` 已变化；本条只审查读取到的函数初稿，不将旧运行结果用于证明这份学习代码。
+- **初稿内容：** 用户用 `std::make_shared<moveit::task_constructor::Task>()` 创建任务，通过 `task->loadRobotModel(node)` 加载模型，移除了占位异常；Task 指针访问与参数传递符合已读本地头文件声明，局部持有的 Task 会在函数退出时释放。
+- **静态发现：** `RCLCPP_INFO(logger, "完成A1")` 中 `logger` 在当前作用域未声明；应从已有节点取得日志对象。建议显式包含 `<memory>` 以声明 `std::make_shared` 的头文件来源。Agent 未改写学员函数。
+- **验证边界：** 尚未编译或运行该初稿，因此 A1 模型加载结果仍待核验；先修正日志对象，再按学习包选择构建、重新加载安装环境并通过学习启动文件运行。
+
+#### 实验 A：CurrentState 单阶段任务运行核验 · 2026-11-04
+
+- **版本与范围：** 用户在 `ros-jazzy` 容器构建、运行，Agent 读取实际源码及日志。宿主 `main @ 2fd1c82`，归档时本计划、路线图有未提交修改，整个学习包尚未跟踪；暂存与未暂存补丁、全部未跟踪文件、日志和安装产物 SHA256 均见 [实验 A 归档清单](evidence/stage5/current_state_20261104/manifest.json)。快照在运行后归档，不冒充启动瞬间快照。
+- **构建证据：** [构建命令记录](evidence/stage5/current_state_20261104/build_command.log)与[构建输出](evidence/stage5/current_state_20261104/build_stdout_stderr.log)记录 `cmake --build` 和 `cmake --install` 返回 0，学习客户端编译与安装通过。用户执行构建，不将此记录当作 Agent 沙箱内构建能力验证。
+- **运行命令与结果：** 用户执行 `ros2 launch openarm_mtc_learning learning_mtc.launch.py`。[节点日志](evidence/stage5/current_state_20261104/run_node.log)包含 `openarm_v20` 模型加载、`完成A1`、`解数量：1`；[启动日志](evidence/stage5/current_state_20261104/launch.log)记录任务进程正常退出。安装产物路径与指纹记录在清单中，Agent 未重新构建。
+- **学员实现：** 创建 Task 并加载模型，用 `make_unique` 创建 CurrentState，通过 `add(std::move(...))` 移交阶段所有权；调用 `plan(1)`，以 `MoveItErrorCode::SUCCESS` 判断结果，失败抛出 `runtime_error`，成功打印解数量。`throw` 后仍留有不可达 `return`，不影响本次成功路径，后续可清理；Agent 未代写该函数。
+- **结论与边界：** 编译通过；仅含 CurrentState 的场景读取与解输出运行核验通过。该解描述任务起始场景，无运动阶段；不据此宣称运动规划、控制器执行或起始状态无碰撞。本地 CurrentState 实现取得场景后直接生成起始状态，没有显式碰撞检查。异常分支尚未做故障注入验证。
+- **保留项：** 同名 rosout 发布器警告未阻断本次模型与场景读取，具体来源尚未定位；不据此断言另有一套机器人栈。证据已本地保存，但目录仍被 Git 忽略。实验 A 的资源/错误返回理解检查和后续左臂 MoveTo 实验继续，5.3 不标记已完成。
 
 #### 实验 B 只规划运行核验 · 2026-11-16
 
