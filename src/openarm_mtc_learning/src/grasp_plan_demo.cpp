@@ -21,6 +21,9 @@
 #include <moveit/robot_state/robot_state.hpp>
 #include <moveit/planning_scene/planning_scene.hpp>
 
+#include <Eigen/Geometry>
+#include <tf2_eigen/tf2_eigen.hpp>
+
 namespace
 {
 void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
@@ -145,6 +148,24 @@ void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
                   "  q[%zu] = %.9f rad", i, joints[i]);
     }
     ++ik_index;
+
+    const Eigen::Isometry3d T_world_tcp_actual =
+    robot_state.getGlobalLinkTransform("openarm_left_grasp_frame");
+
+    Eigen::Isometry3d T_object_tcp;
+    tf2::fromMsg(target.pose, T_object_tcp);
+    const Eigen::Isometry3d T_world_object =
+        end_state.scene()->getFrameTransform("stage54_cube");
+    const Eigen::Isometry3d T_world_tcp_target = T_world_object * T_object_tcp;
+
+    const double pos_err =
+        (T_world_tcp_actual.translation() - T_world_tcp_target.translation()).norm();
+    const Eigen::Matrix3d R_err =
+        T_world_tcp_actual.rotation() * T_world_tcp_target.rotation().transpose();
+    const double ori_err = Eigen::AngleAxisd(R_err).angle();
+
+    RCLCPP_INFO(node->get_logger(),
+                "位置误差 %.6f m，朝向误差 %.6f rad", pos_err, ori_err);
   }
 
   for (const auto& failure : ik_stage->failures()){
