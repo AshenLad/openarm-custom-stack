@@ -23,6 +23,7 @@ ament_target_dependencies(minimal_mtc_demo
 )
 ament_target_dependencies(grasp_plan_demo
   rclcpp
+  moveit_task_constructor_core
   moveit_ros_planning_interface
   moveit_msgs
   shape_msgs
