@@ -5,6 +5,7 @@
 #include <set>
 #include <stdexcept>
 #include <vector>
+#include <map>
 
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -20,6 +21,12 @@
 #include <moveit/task_constructor/stages/compute_ik.h>
 #include <moveit/robot_state/robot_state.hpp>
 #include <moveit/planning_scene/planning_scene.hpp>
+#include <moveit/task_constructor/storage.h>
+#include <moveit/robot_trajectory/robot_trajectory.hpp>
+#include <moveit/task_constructor/solvers/pipeline_planner.h>
+#include <moveit/task_constructor/stages/connect.h>
+#include <moveit/task_constructor/solvers/joint_interpolation.h>
+#include <moveit/task_constructor/stages/move_to.h>
 
 #include <Eigen/Geometry>
 #include <tf2_eigen/tf2_eigen.hpp>
@@ -62,14 +69,15 @@ void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
   }
 
   namespace mtc = moveit::task_constructor;
-  mtc::Task task("grasp_pose_experiment", true,
-    std::make_unique<mtc::Alternatives>("observe candidates"));
+  // mtc::Task task("grasp_pose_experiment", true,
+  //   std::make_unique<mtc::Alternatives>("observe candidates"));
+  mtc::Task task("grasp_pose_experiment", true);
   task.loadRobotModel(node);
 
   auto current = std::make_unique<mtc::stages::CurrentState>("read scene");
   auto generator = std::make_unique<mtc::stages::GenerateGraspPose>("grasp poses");
 
-  generator->setMonitoredStage(current.get());
+  generator->setMonitoredStage(current.get()); // GenerateGraspPose需要监视CurrentState
   generator->setObject(object.id);
   generator->setEndEffector("left_ee");
   generator->setAngleDelta(1.5707963267948966); // pi/2
@@ -93,7 +101,27 @@ void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
 
   const auto* ik_stage = ik.get();
 
+  auto open_planner = std::make_shared<mtc::solvers::JointInterpolationPlanner>();
+  auto open = std::make_unique<mtc::stages::MoveTo>("open gripper", open_planner);
+  open->setGroup("left_gripper");
+  open->setGoal(std::map<std::string, double>{{"openarm_left_finger_joint1", 0.2}});
+
+  //connect部分
+  auto arm_planer = std::make_shared<mtc::solvers::PipelinePlanner>(node, "ompl");
+  arm_planer->setMaxAccelerationScalingFactor(0.1);
+  arm_planer->setMaxVelocityScalingFactor(0.1);
+
+  auto gripper_planner = std::make_shared<mtc::solvers::JointInterpolationPlanner>();
+
+  auto connect = std::make_unique<mtc::stages::Connect>("connect to grasp",
+  mtc::stages::Connect::GroupPlannerVector{
+    {"left_arm", arm_planer},
+    {"left_gripper", gripper_planner}});
+  connect->setTimeout(5.0);
+
   task.add(std::move(current));
+  task.add(std::move(open));
+  task.add(std::move(connect));
   task.add(std::move(ik));
 
   const auto plan_result = task.plan(1);
@@ -164,8 +192,7 @@ void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
         T_world_tcp_actual.rotation() * T_world_tcp_target.rotation().transpose();
     const double ori_err = Eigen::AngleAxisd(R_err).angle();
 
-    RCLCPP_INFO(node->get_logger(),
-                "位置误差 %.6f m，朝向误差 %.6f rad", pos_err, ori_err);
+    RCLCPP_INFO(node->get_logger(), "位置误差 %.6f m，朝向误差 %.6f rad", pos_err, ori_err);
   }
 
   for (const auto& failure : ik_stage->failures()){
@@ -173,6 +200,40 @@ void run_grasp_plan(const rclcpp::Node::SharedPtr& node)
                 "IK 失败原因：%s", failure->comment().c_str());
   }
 
+  // 实验4：从完整解中找 Connect 的轨迹，读路点数与首末状态
+  auto print_traj = [&](const robot_trajectory::RobotTrajectory& traj, const char* label){
+    const auto* group = traj.getFirstWayPoint().getJointModelGroup("left_arm");
+    std::vector<double> first(group->getVariableCount());
+    std::vector<double> last(group->getVariableCount());
+    traj.getFirstWayPoint().copyJointGroupPositions(group, first);
+    traj.getLastWayPoint().copyJointGroupPositions(group, last);
+    RCLCPP_INFO(node->get_logger(), "%s 路点数：%zu", label, traj.getWayPointCount());
+    for (std::size_t i = 0; i < first.size(); ++i){
+      RCLCPP_INFO(node->get_logger(), "  %s q[%zu] 首=%.6f 末=%.6f rad",
+                  label, i, first[i], last[i]);
+    }
+  };
+
+  const auto& full = task.solutions().front();
+  const auto* seq = dynamic_cast<const mtc::SolutionSequence*>(full.get());
+  if (seq){
+    for (const auto* sub : seq->solutions()){
+      if (sub->creator()->name() != "connect to grasp")
+        continue;
+
+      if (const auto* sub_traj = dynamic_cast<const mtc::SubTrajectory*>(sub)){
+        if (sub_traj->trajectory())
+          print_traj(*sub_traj->trajectory(), "Connect(合并)");
+      } else if (const auto* sub_seq = dynamic_cast<const mtc::SolutionSequence*>(sub)){
+        for (const auto* seg : sub_seq->solutions()){
+          if (const auto* seg_traj = dynamic_cast<const mtc::SubTrajectory*>(seg)){
+            if (seg_traj->trajectory())
+              print_traj(*seg_traj->trajectory(), "Connect(分段)");
+          }
+        }
+      }
+    }
+  }
 }
 }  // namespace
 
